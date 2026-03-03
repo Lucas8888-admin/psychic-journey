@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeepSeek API 客户端 | Cloudflare 部署版</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Font Awesome 图标 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+    
+    <!-- 自定义 Tailwind 配置 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#165DFF',
+                        secondary: '#6B7280',
+                        dark: '#1F2937',
+                        light: '#F9FAFB',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .chat-height {
+                height: calc(100vh - 220px);
+            }
+            .scrollbar-hide::-webkit-scrollbar {
+                display: none;
+            }
+            .scrollbar-hide {
+                -ms-overflow-style: none;
+                scrollbar-width: none;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans text-dark">
+    <div class="max-w-4xl mx-auto px-4 py-6">
+        <!-- 头部区域 -->
+        <header class="mb-6">
+            <div class="flex items-center justify-between mb-4">
+                <h1 class="text-2xl font-bold text-primary flex items-center">
+                    <i class="fas fa-brain mr-2"></i>DeepSeek API 客户端
+                    <span class="ml-2 text-sm bg-primary/10 text-primary px-2 py-1 rounded-full">Cloudflare 版</span>
+                </h1>
+            </div>
+            
+            <!-- API 配置区域 -->
+            <div class="bg-white rounded-lg shadow-sm p-4 mb-4">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="col-span-2">
+                        <label for="apiKey" class="block text-sm font-medium text-gray-700 mb-1">API 密钥</label>
+                        <input 
+                            type="password" 
+                            id="apiKey" 
+                            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary"
+                            placeholder="sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                        >
+                        <p class="mt-1 text-xs text-gray-500">密钥仅在本地使用，不会上传到 Cloudflare 或其他服务器</p>
+                    </div>
+                    <div>
+                        <label for="model" class="block text-sm font-medium text-gray-700 mb-1">模型选择</label>
+                        <select 
+                            id="model" 
+                            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary"
+                        >
+                            <option value="deepseek-chat">deepseek-chat (通用对话)</option>
+                            <option value="deepseek-coder">deepseek-coder (代码模型)</option>
+                            <option value="deepseek-coder-v2">deepseek-coder-v2 (代码 V2)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </header>
+        
+        <!-- 聊天区域 -->
+        <div class="bg-white rounded-lg shadow-sm overflow-hidden mb-4">
+            <!-- 聊天内容 -->
+            <div id="chatContainer" class="chat-height overflow-y-auto scrollbar-hide p-4 space-y-4">
+                <!-- 欢迎消息 -->
+                <div class="flex flex-col items-start">
+                    <div class="bg-gray-100 rounded-lg rounded-tl-none px-4 py-3 max-w-3xl">
+                        <div class="flex items-center mb-1">
+                            <i class="fas fa-robot text-primary mr-2"></i>
+                            <span class="font-medium">DeepSeek</span>
+                        </div>
+                        <p class="text-gray-700">
+                            你好！这是部署在 Cloudflare Pages 上的 DeepSeek API 客户端<br>
+                            1. 输入你的 API 密钥（从 DeepSeek 官网获取）<br>
+                            2. 选择合适的模型<br>
+                            3. 发送消息开始对话
+                        </p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 输入区域 -->
+            <div class="border-t border-gray-200 p-4">
+                <form id="chatForm" class="flex flex-col space-y-2">
+                    <textarea 
+                        id="messageInput" 
+                        rows="3" 
+                        class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary resize-none"
+                        placeholder="请输入你想要发送的消息... (Ctrl+Enter 发送)"
+                    ></textarea>
+                    <div class="flex justify-between items-center">
+                        <div class="text-sm">
+                            <span id="status" class="text-gray-500">就绪</span>
+                            <span id="usage" class="ml-2 text-xs text-gray-400"></span>
+                        </div>
+                        <button 
+                            type="submit" 
+                            class="bg-primary hover:bg-primary/90 text-white px-4 py-2 rounded-md flex items-center transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed"
+                        >
+                            <i class="fas fa-paper-plane mr-2"></i>发送
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        
+        <!-- 底部信息 -->
+        <footer class="text-center text-sm text-gray-500 mt-6">
+            <p>部署于 Cloudflare Pages | 纯前端实现 | 数据本地处理</p>
+        </footer>
+    </div>
+
+    <script>
+        // DOM 元素
+        const chatForm = document.getElementById('chatForm');
+        const messageInput = document.getElementById('messageInput');
+        const chatContainer = document.getElementById('chatContainer');
+        const apiKeyInput = document.getElementById('apiKey');
+        const modelSelect = document.getElementById('model');
+        const statusText = document.getElementById('status');
+        const usageText = document.getElementById('usage');
+        const submitBtn = chatForm.querySelector('button');
+        
+        // DeepSeek API 基础配置
+        const API_BASE_URL = 'https://api.deepseek.com/v1/chat/completions';
+        
+        // 初始化聊天历史
+        let chatHistory = [];
+        let isLoading = false;
+        
+        // 添加消息到聊天界面
+        function addMessageToChat(content, isUser = false) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `flex flex-col ${isUser ? 'items-end' : 'items-start'}`;
+            
+            const contentDiv = document.createElement('div');
+            contentDiv.className = `rounded-lg ${isUser ? 'rounded-tr-none bg-primary/10' : 'rounded-tl-none bg-gray-100'} px-4 py-3 max-w-3xl`;
+            
+            const headerDiv = document.createElement('div');
+            headerDiv.className = 'flex items-center mb-1';
+            
+            const icon = document.createElement('i');
+            icon.className = `mr-2 ${isUser ? 'fas fa-user text-primary' : 'fas fa-robot text-primary'}`;
+            
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'font-medium';
+            nameSpan.textContent = isUser ? '你' : 'DeepSeek';
+            
+            headerDiv.appendChild(icon);
+            headerDiv.appendChild(nameSpan);
+            
+            const contentPara = document.createElement('p');
+            contentPara.className = `text-gray-700 ${isUser ? 'text-primary/90' : ''}`;
+            // 处理换行和简单的代码格式化
+            contentPara.innerHTML = formatMessageContent(content);
+            
+            contentDiv.appendChild(headerDiv);
+            contentDiv.appendChild(contentPara);
+            
+            messageDiv.appendChild(contentDiv);
+            chatContainer.appendChild(messageDiv);
+            
+            // 滚动到底部
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+        
+        // 格式化消息内容（处理换行和代码块）
+        function formatMessageContent(content) {
+            // 替换换行符
+            content = content.replace(/\n/g, '<br>');
+            // 简单处理代码块（``` 包裹的内容）
+            content = content.replace(/```([\s\S]*?)```/g, '<pre class="bg-gray-900 text-gray-100 p-2 rounded my-2 overflow-x-auto">$1</pre>');
+            return content;
+        }
+        
+        // 调用 DeepSeek API
+        async function callDeepSeekAPI(message) {
+            const apiKey = apiKeyInput.value.trim();
+            const model = modelSelect.value;
+            
+            // 验证 API 密钥
+            if (!apiKey) {
+                alert('请先输入你的 DeepSeek API 密钥');
+                return null;
+            }
+            
+            // 防止重复提交
+            if (isLoading) return null;
+            isLoading = true;
+            submitBtn.disabled = true;
+            
+            // 更新聊天历史
+            chatHistory.push({
+                role: 'user',
+                content: message
+            });
+            
+            try {
+                statusText.textContent = '正在请求...';
+                statusText.className = 'text-blue-500';
+                
+                const startTime = Date.now();
+                const response = await fetch(API_BASE_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${apiKey}`
+                    },
+                    body: JSON.stringify({
+                        model: model,
+                        messages: chatHistory,
+                        temperature: 0.7,
+                        max_tokens: 4096,
+                        stream: false
+                    })
+                });
+                
+                const requestTime = ((Date.now() - startTime) / 1000).toFixed(1);
+                
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({}));
+                    throw new Error(errorData.error?.message || `API 请求失败 [${response.status}]`);
+                }
+                
+                const data = await response.json();
+                const assistantMessage = data.choices[0].message.content;
+                
+                // 更新使用量信息
+                if (data.usage) {
+                    usageText.textContent = `耗时: ${requestTime}s | 消耗 tokens: ${data.usage.total_tokens}`;
+                    usageText.className = 'ml-2 text-xs text-gray-500';
+                }
+                
+                // 更新聊天历史
+                chatHistory.push({
+                    role: 'assistant',
+                    content: assistantMessage
+                });
+                
+                statusText.textContent = '就绪';
+                statusText.className = 'text-gray-500';
+                
+                return assistantMessage;
+                
+            } catch (error) {
+                statusText.textContent = '请求失败';
+                statusText.className = 'text-red-500';
+                console.error('API 调用错误:', error);
+                alert(`调用失败: ${error.message}`);
+                return null;
+            } finally {
+                isLoading = false;
+                submitBtn.disabled = false;
+            }
+        }
+        
+        // 表单提交处理
+        chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const message = messageInput.value.trim();
+            if (!message || isLoading) return;
+            
+            // 清空输入框
+            messageInput.value = '';
+            
+            // 添加用户消息到聊天界面
+            addMessageToChat(message, true);
+            
+            // 调用 API 获取回复
+            const response = await callDeepSeekAPI(message);
+            if (response) {
+                addMessageToChat(response, false);
+            }
+        });
+        
+        // 快捷键支持：Ctrl+Enter 发送
+        messageInput.addEventListener('keydown', (e) => {
+            if (e.ctrlKey && e.key === 'Enter' && !isLoading) {
+                chatForm.dispatchEvent(new Event('submit'));
+            }
+        });
+        
+        // 本地存储 API 密钥和聊天历史
+        window.addEventListener('load', () => {
+            // 加载保存的 API 密钥
+            const savedApiKey = localStorage.getItem('deepseek_api_key');
+            if (savedApiKey) {
+                apiKeyInput.value = savedApiKey;
+            }
+            
+            // 加载保存的聊天历史
+            const savedHistory = localStorage.getItem('deepseek_chat_history');
+            if (savedHistory) {
+                chatHistory = JSON.parse(savedHistory);
+                // 重新渲染聊天历史
+                chatContainer.innerHTML = '';
+                chatHistory.forEach(msg => {
+                    addMessageToChat(msg.content, msg.role === 'user');
+                });
+            }
+        });
+        
+        // 保存 API 密钥到本地存储
+        apiKeyInput.addEventListener('change', () => {
+            localStorage.setItem('deepseek_api_key', apiKeyInput.value);
+        });
+        
+        // 监听窗口关闭/刷新，保存聊天历史
+        window.addEventListener('beforeunload', () => {
+            localStorage.setItem('deepseek_chat_history', JSON.stringify(chatHistory));
+        });
+    </script>
+</body>
+</html>
